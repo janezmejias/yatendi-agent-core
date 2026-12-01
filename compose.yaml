@@ -1,0 +1,77 @@
+# Local demo stack: `docker compose up --build`.
+#
+# The fallback values after `:-` are for a laptop only. A real deployment sets
+# every one of them, and the application refuses to start without them.
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://yatendi_app:${APP_DB_PASSWORD:-app-local-only}@db:5432/yatendi
+  SESSION_SIGNING_KEY: ${SESSION_SIGNING_KEY:-local-demo-only-change-me-0123456789abcdef}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+  PUBLIC_BASE_URL: http://localhost:${API_PORT:-8080}
+
+x-admin-env: &admin-env
+  ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/yatendi
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app-local-only}
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg18
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: yatendi
+    ports:
+      - "127.0.0.1:${DB_PORT:-54329}:5432"
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d yatendi"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: migrations, then the demo data. The only service that holds the
+  # owner credentials.
+  setup:
+    build: .
+    command: ["sh", "-c", "python -m yatendi migrate && python -m seed"]
+    environment:
+      <<: [*app-env, *admin-env]
+    volumes:
+      - models:/models
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    command: ["python", "-m", "yatendi", "serve"]
+    environment:
+      <<: *app-env
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    volumes:
+      - models:/models
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8080/readyz').status == 200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    build: .
+    command: ["python", "-m", "yatendi", "worker"]
+    environment:
+      <<: *app-env
+    volumes:
+      - models:/models
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+volumes:
+  db:
+  models:

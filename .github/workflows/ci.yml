@@ -1,0 +1,86 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: yatendi_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/yatendi_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint and formatting
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Types
+        run: uv run mypy
+      - name: Architecture contracts
+        run: uv run lint-imports
+      - name: Tests
+        run: uv run pytest
+
+  retrieval-eval:
+    # Retrieval quality is a build requirement: this job fails if it drops
+    # below the floors in evals/retrieval/thresholds.toml.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: yatendi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/yatendi
+      DATABASE_URL: postgresql://yatendi_app:app-ci-only@localhost:5432/yatendi
+      APP_DB_PASSWORD: app-ci-only
+      SESSION_SIGNING_KEY: ci-only-not-a-secret-0123456789abcdef
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - uses: actions/cache@v6
+        with:
+          path: .models
+          key: models-${{ hashFiles('src/yatendi/bootstrap/settings.py') }}
+      - run: uv sync --frozen
+      - run: uv run python -m yatendi migrate
+      - run: uv run python -m seed
+      - run: uv run python -m evals.retrieval --check
+      - name: Tests that need the real models
+        run: uv run pytest -m models
+        env:
+          TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/yatendi
