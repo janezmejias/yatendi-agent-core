@@ -50,6 +50,19 @@ class MemoryAudit:
         self.entries.append((principal, entry))
 
 
+class Budget:
+    """A rate limiter that allows a fixed number of calls, or all of them."""
+
+    def __init__(self, calls: int | None = None) -> None:
+        self.left = calls
+
+    async def allow(self, principal: Principal) -> bool:
+        if self.left is None:
+            return True
+        self.left -= 1
+        return self.left >= 0
+
+
 class CannedPages:
     """A page fetcher that never touches the network."""
 
@@ -69,6 +82,8 @@ def settings_for(app_url: str, **overrides: object) -> Settings:
         "embedder": "hashing",
         "reranker": "lexical-overlap",
         "chat_model": "scripted",
+        # Many tests share a few callers. The budget has its own tests.
+        "tool_calls_per_minute": 1_000_000,
         "_env_file": None,
     }
     return Settings(**{**values, **overrides})  # type: ignore[arg-type]

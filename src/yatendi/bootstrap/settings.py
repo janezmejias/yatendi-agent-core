@@ -63,12 +63,19 @@ class Settings(BaseSettings):
     turn_lease_seconds: int = 90
     turn_deadline_seconds: float = 75.0
     tool_timeout_seconds: float = 10.0
+    tool_calls_per_minute: int = Field(default=120, ge=1)
+    """Per caller (an API key, a signed-in customer), across chat, MCP and A2A."""
+
     history_window_turns: int = Field(default=20, ge=1)
 
     # --- http ---------------------------------------------------------------
     host: str = "0.0.0.0"  # noqa: S104 - the container's port is published by compose
     port: int = 8080
     public_base_url: str = "http://localhost:8080"
+    mcp_allowed_origins: frozenset[str] = frozenset()
+    """Browser origins that may call the MCP endpoint, as a JSON list. Callers
+    that are not browsers send no Origin header and are not affected."""
+
     log_level: str = "INFO"
 
     @field_validator("anthropic_api_key", "anthropic_effort", mode="before")

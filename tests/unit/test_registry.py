@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from tests.conftest import FixedClock, MemoryAudit
+from tests.conftest import Budget, FixedClock, MemoryAudit
 from yatendi.application.ports.audit_log import AuditEntry
 from yatendi.application.tools.invoices import invoice_tools
 from yatendi.application.tools.orders import order_tools
@@ -40,9 +40,12 @@ def make_tool(name: str, scope: Scope, handler: Any = None, *, mutates: bool = F
     return Tool(name, "Echo.", EchoInput, Echo, frozenset({scope}), mutates, handler or echo)
 
 
-def registry(*tools: Tool[Any], timeout: float = 1.0) -> tuple[ToolRegistry, MemoryAudit]:
+def registry(
+    *tools: Tool[Any], timeout: float = 1.0, calls: int | None = None
+) -> tuple[ToolRegistry, MemoryAudit]:
     audit = MemoryAudit()
-    return ToolRegistry(tools, audit=audit, timeout_seconds=timeout), audit
+    limiter = Budget(calls)
+    return ToolRegistry(tools, audit=audit, limiter=limiter, timeout_seconds=timeout), audit
 
 
 async def test_a_tool_runs_as_the_principal_it_was_called_with() -> None:
@@ -111,12 +114,31 @@ async def test_a_slow_tool_is_stopped() -> None:
     assert audit.entries[0][1].outcome == "error"
 
 
+async def test_a_caller_over_its_budget_runs_nothing_and_adds_nothing_to_the_audit_log() -> None:
+    ran: list[str] = []
+
+    async def counts(_: Principal, args: EchoInput) -> Echo:
+        ran.append(args.text)
+        return Echo(text=args.text, account=None)
+
+    reg, audit = registry(make_tool("echo", Scope.CATALOG_READ, counts), calls=2)
+    who = principal(Scope.CATALOG_READ)
+    results = [await reg.call(who, "echo", {"text": str(n)}) for n in range(4)]
+
+    assert [result.ok for result in results] == [True, True, False, False]
+    assert results[-1].content["error"] == "rate_limited"
+    assert ran == ["0", "1"]
+    assert len(audit.entries) == 2, "a flood cannot grow the log"
+
+
 async def test_no_audit_record_means_no_answer() -> None:
     class BrokenAudit:
         async def record(self, _: Principal, __: AuditEntry) -> None:
             raise ConnectionError("audit store is down")
 
-    reg = ToolRegistry([make_tool("echo", Scope.CATALOG_READ)], audit=BrokenAudit())
+    reg = ToolRegistry(
+        [make_tool("echo", Scope.CATALOG_READ)], audit=BrokenAudit(), limiter=Budget()
+    )
     result = await reg.call(principal(Scope.CATALOG_READ), "echo", {"text": "hi"})
     assert not result.ok
     assert result.content["error"] == "internal_error"

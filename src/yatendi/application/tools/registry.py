@@ -3,8 +3,8 @@
 A tool is declared once: its name, what it is for, the shape of its input, the
 scopes it needs, and the function that runs it. The chat loop, the MCP server
 and the A2A agent card are all built from this registry, so the three cannot
-drift apart, and there is exactly one place where a call is authorized,
-validated, timed and audited.
+drift apart, and there is exactly one place where a call is counted against
+the caller's budget, authorized, validated, timed and audited.
 
 What a tool can never be given is an identity. The handler receives the
 `Principal` from the registry, which received it from the edge. Input models
@@ -25,12 +25,17 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from yatendi.application.ports.audit_log import AuditEntry, AuditLog, Outcome
+from yatendi.application.ports.rate_limiter import RateLimiter
 from yatendi.application.tracing import span
 from yatendi.domain.identity import Principal, Scope
 
 logger = logging.getLogger(__name__)
 
 _MAX_AUDITED_ARGUMENT_CHARS = 4000
+
+NOT_AVAILABLE = "not_available"
+"""The error of a call to a tool that does not exist or the caller may not use."""
+RATE_LIMITED = "rate_limited"
 
 
 class ToolInput(BaseModel):
@@ -64,7 +69,9 @@ class Tool[InputT: ToolInput]:
 
     @property
     def output_schema(self) -> dict[str, Any]:
-        return self.output_model.model_json_schema()
+        # The shape of what is sent, not of what would be accepted: an amount
+        # leaves as a string, and a field with no value is left out.
+        return self.output_model.model_json_schema(mode="serialization")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +86,12 @@ class ToolResult:
 
 class ToolRegistry:
     def __init__(
-        self, tools: Iterable[Tool[Any]], *, audit: AuditLog, timeout_seconds: float = 10.0
+        self,
+        tools: Iterable[Tool[Any]],
+        *,
+        audit: AuditLog,
+        limiter: RateLimiter,
+        timeout_seconds: float = 10.0,
     ) -> None:
         self._tools: dict[str, Tool[Any]] = {}
         for tool in tools:
@@ -87,6 +99,7 @@ class ToolRegistry:
                 raise ValueError(f"two tools are named {tool.name!r}")
             self._tools[tool.name] = tool
         self._audit = audit
+        self._limiter = limiter
         self._timeout = timeout_seconds
 
     def offered_to(self, principal: Principal) -> list[Tool[Any]]:
@@ -96,6 +109,10 @@ class ToolRegistry:
     async def call(
         self, principal: Principal, name: str, arguments: Mapping[str, object]
     ) -> ToolResult:
+        if not await self._limiter.allow(principal):
+            # Counted, and not audited: a flood of calls must not be able to
+            # grow the audit log. Nothing else runs for it.
+            return _error(RATE_LIMITED, "Too many tool calls. Wait a minute and try again.")
         started = time.perf_counter()
         with span(f"tool:{name}") as attrs:
             outcome, result, audited, detail = await self._run(principal, name, arguments)
@@ -128,7 +145,7 @@ class ToolRegistry:
             missing = sorted(principal.missing(tool.scopes)) if tool else []
             detail = f"missing {missing}" if tool else "unknown tool"
             message = f"No tool named {name!r} is available to this caller."
-            return "denied", _error("not_available", message), raw, detail
+            return "denied", _error(NOT_AVAILABLE, message), raw, detail
 
         try:
             parsed = tool.input_model.model_validate(arguments)

@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from yatendi.adapters.inbound.http.app import create_app
 from yatendi.adapters.inbound.http.deps import HttpDeps
 from yatendi.adapters.inbound.http.sessions import SessionTokens
+from yatendi.adapters.inbound.mcp.server import McpDoor
 from yatendi.adapters.outbound.embeddings.hashing import HashingEmbedder
 from yatendi.adapters.outbound.embeddings.local import LocalEmbedder
 from yatendi.adapters.outbound.fetch.extract import FileTextExtractor
@@ -30,6 +31,7 @@ from yatendi.adapters.outbound.postgres.conversations import PostgresConversatio
 from yatendi.adapters.outbound.postgres.database import Database
 from yatendi.adapters.outbound.postgres.index import PostgresSearchIndex
 from yatendi.adapters.outbound.postgres.orders import PostgresAuditLog, PostgresOrders
+from yatendi.adapters.outbound.postgres.rate_limits import PostgresRateLimiter
 from yatendi.adapters.outbound.postgres.sources import PostgresJobQueue, PostgresSources
 from yatendi.adapters.outbound.rerank.cross_encoder import CrossEncoderReranker
 from yatendi.adapters.outbound.rerank.overlap import OverlapReranker
@@ -137,6 +139,7 @@ def build_services(
             *place_order_tools(catalog, orders),
         ],
         audit=PostgresAuditLog(db),
+        limiter=PostgresRateLimiter(db, settings.tool_calls_per_minute),
         timeout_seconds=settings.tool_timeout_seconds,
     )
     agent = Agent(
@@ -188,21 +191,28 @@ def http_app(services: Services) -> FastAPI:
             ingestion=services.ingestion,
             api_keys=services.api_keys,
             sessions=services.sessions,
-        )
+        ),
+        mcp=McpDoor(
+            services.registry,
+            services.api_keys,
+            allowed_origins=services.settings.mcp_allowed_origins,
+        ),
     )
 
 
 def build_app(settings: Settings) -> FastAPI:
     services = build_services(settings)
+    app = http_app(services)
+    serving = app.router.lifespan_context  # what the doors themselves need running
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await services.db.open()
         try:
-            yield
+            async with serving(app):
+                yield
         finally:
             await services.db.close()
 
-    app = http_app(services)
     app.router.lifespan_context = lifespan
     return app

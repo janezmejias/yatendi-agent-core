@@ -6,6 +6,7 @@ database. Only the model is the scripted stand-in.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 
 import httpx
@@ -22,9 +23,26 @@ from yatendi.domain.identity import ActorKind, Scope
 Headers = dict[str, str]
 
 
-@pytest.fixture(scope="session")
-def app(services: Services) -> FastAPI:
-    return http_app(services)
+@pytest_asyncio.fixture(scope="session")
+async def app(services: Services) -> AsyncIterator[FastAPI]:
+    application = http_app(services)
+    started, stop = asyncio.Event(), asyncio.Event()
+
+    async def serve() -> None:
+        # Startup and shutdown in one task, the way a server runs them.
+        async with application.router.lifespan_context(application):
+            started.set()
+            await stop.wait()
+
+    serving = asyncio.create_task(serve())
+    ready = asyncio.create_task(started.wait())
+    await asyncio.wait({serving, ready}, return_when=asyncio.FIRST_COMPLETED)
+    if serving.done():
+        ready.cancel()
+        serving.result()  # startup failed: say why now, not at the first request
+    yield application
+    stop.set()
+    await serving
 
 
 @pytest_asyncio.fixture

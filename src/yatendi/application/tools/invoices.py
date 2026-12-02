@@ -29,7 +29,7 @@ class InvoiceView(BaseModel):
 
 
 class OpenInvoices(BaseModel):
-    payment_terms: str | None
+    payment_terms: str | None = None
     invoices: list[InvoiceView]
     total_balance: Decimal
     overdue_balance: Decimal

@@ -29,10 +29,10 @@ class CheckStockInput(ToolInput):
 
 class VariantStock(BaseModel):
     sku: str
-    color: str | None
-    size: str | None
+    color: str | None = None
+    size: str | None = None
     cases_in_stock: int
-    restock_on: date | None
+    restock_on: date | None = None
 
 
 class PriceBreakView(BaseModel):

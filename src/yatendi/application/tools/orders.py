@@ -33,11 +33,11 @@ class OrderView(BaseModel):
     order_number: str
     status: str
     placed_on: date
-    promised_ship_on: date | None
-    shipped_on: date | None
-    delivered_on: date | None
-    carrier: str | None
-    tracking_number: str | None
+    promised_ship_on: date | None = None
+    shipped_on: date | None = None
+    delivered_on: date | None = None
+    carrier: str | None = None
+    tracking_number: str | None = None
     subtotal: Decimal
     shipping_cost: Decimal
     total: Decimal
