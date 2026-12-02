@@ -44,6 +44,7 @@ class ActorKind(StrEnum):
     SESSION = "session"  # a customer signed in to the business's portal
     API_KEY = "api_key"  # an integration, such as an MCP client
     AGENT = "agent"  # another agent, calling over A2A
+    WORKER = "worker"  # the background worker, acting for the tenant that owns a job
 
 
 #: What a signed-in customer may do through the chat.
@@ -69,6 +70,8 @@ READ_ONLY_SCOPES: frozenset[Scope] = frozenset(
 @dataclass(frozen=True, slots=True)
 class Principal:
     tenant_id: UUID
+    agent_id: UUID
+    """The agent this credential was issued for. Knowledge is kept per agent."""
     account_id: UUID | None
     scopes: frozenset[Scope]
     kind: ActorKind
