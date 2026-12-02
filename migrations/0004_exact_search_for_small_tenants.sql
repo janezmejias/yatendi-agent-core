@@ -1,11 +1,12 @@
 -- Measured with `python -m evals.filtered_ann` (numbers in docs/adr/0003):
 -- when a tenant filter keeps about 1% of the rows, the HNSW index alone
--- returned 0.3 of the 10 rows asked for. An approximate index picks its
--- neighbours first and filters afterwards.
+-- returned fewer than one of the 10 rows asked for. An approximate index picks
+-- its neighbours first and filters afterwards.
 --
 -- For a tenant with a few hundred chunks the best plan needs no vector index
 -- at all: find the tenant's rows with a B-tree and sort them by exact
--- distance. That was both exact (recall 1.00) and the fastest option measured.
+-- distance. That was exact (recall 1.00) and a tenth of a millisecond behind
+-- the fastest option measured, with no index to keep per tenant.
 -- This index makes that plan available. The HNSW index stays for tenants large
 -- enough that sorting all their rows is the slow part, and the search query
 -- turns on iterative scan so that path keeps its recall.

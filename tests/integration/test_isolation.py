@@ -9,15 +9,34 @@ from __future__ import annotations
 
 import psycopg
 import pytest
-from psycopg import errors
+from psycopg import errors, sql
 
 from tests.conftest import World
 from yatendi.adapters.outbound.postgres.database import Database
 from yatendi.application.tools.registry import ToolRegistry
 from yatendi.domain.identity import Scope
 
-TENANT_TABLES = ("products", "variants", "price_breaks", "shipping_rates", "agents", "tenants")
-ACCOUNT_TABLES = ("accounts", "orders", "order_lines", "invoices")
+#: The tables with no row-level security, and why each one can do without it.
+OPEN_TABLES = {
+    "jobs": "a worker has to see the jobs of every business to claim one",
+    "schema_migrations": "the application role has no privilege on it",
+}
+
+# Every table, read from the catalog, so that one added later cannot be left out.
+_TABLES = """
+SELECT c.relname,
+       c.relrowsecurity,
+       has_table_privilege('yatendi_app', c.oid, 'SELECT')
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind = 'r'
+"""
+
+
+def tables(admin_url: str) -> list[tuple[str, bool, bool]]:
+    """(name, has row-level security, the application role may read it)."""
+    with psycopg.connect(admin_url) as conn:
+        return conn.execute(_TABLES).fetchall()
 
 
 def others_orders(world: World, index: int) -> set[str]:
@@ -117,11 +136,21 @@ async def test_a_query_with_no_filter_returns_only_the_callers_rows(
     assert [row["slug"] for row in tenants] == ["example-packaging"]
 
 
-@pytest.mark.parametrize("table", TENANT_TABLES + ACCOUNT_TABLES)
-async def test_with_no_identity_every_table_is_empty(db: Database, table: str) -> None:
+def test_every_table_has_row_level_security_or_a_stated_reason_not_to(admin_url: str) -> None:
+    unprotected = {name for name, protected, _ in tables(admin_url) if not protected}
+    assert unprotected == set(OPEN_TABLES)
+
+
+async def test_with_no_identity_every_protected_table_is_empty(
+    db: Database, admin_url: str, world: World
+) -> None:
+    readable = [name for name, protected, readable in tables(admin_url) if protected and readable]
+    assert {"products", "orders", "chunks", "messages"} <= set(readable)
     async with db.system() as conn:
-        row = await (await conn.execute(f"SELECT count(*) AS n FROM {table}")).fetchone()  # noqa: S608
-    assert row is not None and row["n"] == 0
+        for table in readable:
+            count = sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))
+            row = await (await conn.execute(count)).fetchone()
+            assert row is not None and row["n"] == 0, table
 
 
 async def test_identity_does_not_outlive_its_transaction(app_url: str, world: World) -> None:

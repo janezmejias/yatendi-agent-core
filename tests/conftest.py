@@ -127,7 +127,7 @@ def admin_url() -> Iterator[str]:
     server = os.environ.get("TEST_ADMIN_DATABASE_URL")
     container = None
     if server is None:
-        from testcontainers.postgres import PostgresContainer
+        from testcontainers.community.postgres import PostgresContainer
 
         container = PostgresContainer(IMAGE, driver=None)
         container.start()
