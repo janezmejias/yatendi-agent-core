@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down db test test-models lint format typecheck contracts ci eval bench-filter
+.PHONY: help up down db test test-models test-live lint format typecheck contracts ci eval bench-filter
 
 # Local development talks to the compose database on DB_PORT (default 54329).
 DB_PORT ?= 54329
@@ -46,6 +46,9 @@ eval: db  ## retrieval ablation with the real local models; prints the README ta
 
 test-models:  ## contract tests against the real embedding and reranking models
 	uv run pytest -m models
+
+test-live:  ## one tool round trip against the Anthropic API (needs ANTHROPIC_API_KEY)
+	uv run pytest -m live
 
 bench-filter: db  ## recall and latency of filtered vector search strategies
 	uv run python -m evals.filtered_ann

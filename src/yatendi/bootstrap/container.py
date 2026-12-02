@@ -15,21 +15,30 @@ from dataclasses import dataclass
 from fastapi import FastAPI
 
 from yatendi.adapters.inbound.http.app import create_app
+from yatendi.adapters.inbound.http.deps import HttpDeps
+from yatendi.adapters.inbound.http.sessions import SessionTokens
 from yatendi.adapters.outbound.embeddings.hashing import HashingEmbedder
 from yatendi.adapters.outbound.embeddings.local import LocalEmbedder
 from yatendi.adapters.outbound.fetch.extract import FileTextExtractor
 from yatendi.adapters.outbound.fetch.web import SafePageFetcher
 from yatendi.adapters.outbound.knowledge.prompt import PromptKnowledge
 from yatendi.adapters.outbound.knowledge.retrieved import RetrievedKnowledge
+from yatendi.adapters.outbound.model.scripted import ScriptedModel
+from yatendi.adapters.outbound.postgres.api_keys import PostgresApiKeys
 from yatendi.adapters.outbound.postgres.catalog import PostgresCatalog
+from yatendi.adapters.outbound.postgres.conversations import PostgresConversations
 from yatendi.adapters.outbound.postgres.database import Database
 from yatendi.adapters.outbound.postgres.index import PostgresSearchIndex
 from yatendi.adapters.outbound.postgres.orders import PostgresAuditLog, PostgresOrders
 from yatendi.adapters.outbound.postgres.sources import PostgresJobQueue, PostgresSources
 from yatendi.adapters.outbound.rerank.cross_encoder import CrossEncoderReranker
 from yatendi.adapters.outbound.rerank.overlap import OverlapReranker
+from yatendi.adapters.outbound.telemetry.logs import JsonLogTraces
+from yatendi.application.agent.turn import Agent, TurnLimits
+from yatendi.application.identity import ApiKeyAuthenticator
 from yatendi.application.ingestion.service import Ingestion
 from yatendi.application.ingestion.worker import Worker
+from yatendi.application.ports.chat_model import ChatModel
 from yatendi.application.ports.clock import Clock, SystemClock
 from yatendi.application.ports.content import PageFetcher
 from yatendi.application.ports.embedder import Embedder
@@ -54,6 +63,9 @@ class Services:
     retriever: Retriever
     knowledge: KnowledgeStore
     registry: ToolRegistry
+    agent: Agent
+    api_keys: ApiKeyAuthenticator
+    sessions: SessionTokens
     ingestion: Ingestion
     worker: Worker
 
@@ -72,6 +84,22 @@ def build_reranker(settings: Settings) -> Reranker | None:
     return CrossEncoderReranker(settings.reranker_model, settings.model_cache_dir)
 
 
+def build_chat_model(settings: Settings) -> ChatModel:
+    key = settings.anthropic_api_key
+    if settings.chat_model == "scripted" or key is None:
+        return ScriptedModel()
+    from yatendi.adapters.outbound.model.anthropic_api import AnthropicModel
+
+    return AnthropicModel(
+        api_key=key.get_secret_value(),
+        model=settings.anthropic_model,
+        max_tokens=settings.anthropic_max_tokens,
+        effort=settings.anthropic_effort,
+        timeout_seconds=settings.anthropic_timeout_seconds,
+        max_retries=settings.anthropic_max_retries,
+    )
+
+
 def build_services(
     settings: Settings,
     *,
@@ -79,6 +107,7 @@ def build_services(
     clock: Clock | None = None,
     embedder: Embedder | None = None,
     fetcher: PageFetcher | None = None,
+    model: ChatModel | None = None,
 ) -> Services:
     db = db or Database(settings.database_url, max_size=settings.db_pool_max_size)
     clock = clock or SystemClock()
@@ -110,6 +139,21 @@ def build_services(
         audit=PostgresAuditLog(db),
         timeout_seconds=settings.tool_timeout_seconds,
     )
+    agent = Agent(
+        model=model or build_chat_model(settings),
+        registry=registry,
+        conversations=PostgresConversations(db),
+        knowledge=knowledge,
+        orders=orders,
+        clock=clock,
+        traces=JsonLogTraces(),
+        limits=TurnLimits(
+            max_steps=settings.turn_max_steps,
+            history_turns=settings.history_window_turns,
+            lease_seconds=settings.turn_lease_seconds,
+            deadline_seconds=settings.turn_deadline_seconds,
+        ),
+    )
     worker = Worker(
         queue=PostgresJobQueue(db),
         sources=sources,
@@ -126,8 +170,25 @@ def build_services(
         retriever=retriever,
         knowledge=knowledge,
         registry=registry,
+        agent=agent,
+        api_keys=ApiKeyAuthenticator(PostgresApiKeys(db)),
+        sessions=SessionTokens(
+            settings.session_signing_key.get_secret_value(), settings.session_ttl_seconds
+        ),
         ingestion=Ingestion(sources),
         worker=worker,
+    )
+
+
+def http_app(services: Services) -> FastAPI:
+    return create_app(
+        HttpDeps(
+            ready=services.db.ping,
+            agent=services.agent,
+            ingestion=services.ingestion,
+            api_keys=services.api_keys,
+            sessions=services.sessions,
+        )
     )
 
 
@@ -142,6 +203,6 @@ def build_app(settings: Settings) -> FastAPI:
         finally:
             await services.db.close()
 
-    app = create_app(ready=services.db.ping)
+    app = http_app(services)
     app.router.lifespan_context = lifespan
     return app

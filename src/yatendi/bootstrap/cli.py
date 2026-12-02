@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import logging
 import sys
 from collections.abc import Sequence
 
 from yatendi.bootstrap.settings import Settings
+from yatendi.domain.identity import CUSTOMER_SCOPES, READ_ONLY_SCOPES, ActorKind, Scope
+
+_PRESETS = {"customer": CUSTOMER_SCOPES, "read-only": READ_ONLY_SCOPES}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -24,9 +26,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("worker", help="run the ingestion worker")
     commands.add_parser("reindex", help="queue a rebuild of the search index (owner connection)")
 
+    session = commands.add_parser("session", help="mint a chat session token for a customer")
+    session.add_argument("--tenant", required=True, help="tenant slug")
+    session.add_argument("--account", required=True, help="account number, e.g. AC-1001")
+    session.add_argument("--ttl", type=int, help="seconds until it expires")
+
+    keys = commands.add_parser("keys", help="manage API keys (owner connection)")
+    actions = keys.add_subparsers(dest="action", required=True)
+    create = actions.add_parser("create", help="create a key; the token is printed once")
+    create.add_argument("--tenant", required=True, help="tenant slug")
+    create.add_argument("--account", help="bind the key to one customer account")
+    create.add_argument(
+        "--scopes",
+        required=True,
+        type=_scopes,
+        help=f"comma-separated scopes, or a preset: {', '.join(_PRESETS)}",
+    )
+    create.add_argument("--kind", choices=["api_key", "agent"], default="api_key")
+    create.add_argument("--label", default="")
+    actions.add_parser("list", help="list a tenant's keys").add_argument("--tenant", required=True)
+    actions.add_parser("revoke", help="revoke a key").add_argument("key_id")
+
     args = parser.parse_args(argv)
     settings = Settings()  # values come from the environment
-    logging.basicConfig(level=settings.log_level, format="%(levelname)s %(name)s %(message)s")
+
+    from yatendi.adapters.outbound.telemetry.logs import configure_logging
+
+    configure_logging(settings.log_level)
 
     if args.command == "migrate":
         return _migrate(settings)
@@ -36,7 +62,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_worker(settings))
     if args.command == "reindex":
         return _reindex(settings)
+    if args.command == "session":
+        return _session(settings, args)
+    if args.command == "keys":
+        return _keys(settings, args)
     parser.error(f"unknown command {args.command!r}")
+
+
+def _scopes(text: str) -> frozenset[Scope]:
+    if text in _PRESETS:
+        return _PRESETS[text]
+    try:
+        return frozenset(Scope(value.strip()) for value in text.split(","))
+    except ValueError:
+        known = ", ".join(scope.value for scope in Scope)
+        raise argparse.ArgumentTypeError(f"unknown scope in {text!r}. Scopes: {known}") from None
 
 
 def _migrate(settings: Settings) -> int:
@@ -97,4 +137,65 @@ def _reindex(settings: Settings) -> int:
             " WHERE status = 'active' RETURNING id"
         ).rowcount
     print(f"queued: every catalog and {queued} sources")
+    return 0
+
+
+def _session(settings: Settings, args: argparse.Namespace) -> int:
+    """Stand in for the business's own login: sign a token for one customer."""
+    import psycopg
+
+    from yatendi.adapters.inbound.http.sessions import SessionTokens
+    from yatendi.adapters.outbound.postgres.api_keys import UnknownSubject, find_subject
+
+    if settings.admin_database_url is None:
+        print("session needs ADMIN_DATABASE_URL", file=sys.stderr)
+        return 2
+    try:
+        with psycopg.connect(settings.admin_database_url) as conn:
+            subject = find_subject(conn, args.tenant, args.account)
+    except UnknownSubject as error:
+        print(error, file=sys.stderr)
+        return 1
+    assert subject.account_id is not None  # noqa: S101 - --account is required
+    tokens = SessionTokens(
+        settings.session_signing_key.get_secret_value(), settings.session_ttl_seconds
+    )
+    print(
+        tokens.mint(
+            tenant_id=subject.tenant_id,
+            agent_id=subject.agent_id,
+            account_id=subject.account_id,
+            ttl_seconds=args.ttl,
+        )
+    )
+    return 0
+
+
+def _keys(settings: Settings, args: argparse.Namespace) -> int:
+    import psycopg
+
+    from yatendi.adapters.outbound.postgres import api_keys
+
+    if settings.admin_database_url is None:
+        print("keys needs ADMIN_DATABASE_URL", file=sys.stderr)
+        return 2
+    with psycopg.connect(settings.admin_database_url) as conn:
+        if args.action == "create":
+            try:
+                subject = api_keys.find_subject(conn, args.tenant, args.account)
+            except api_keys.UnknownSubject as error:
+                print(error, file=sys.stderr)
+                return 1
+            token = api_keys.create_key(
+                conn, subject, scopes=args.scopes, kind=ActorKind(args.kind), label=args.label
+            )
+            print(token)  # shown once: only its hash is stored
+        elif args.action == "list":
+            for key in api_keys.list_keys(conn, args.tenant):
+                state = "revoked" if key.revoked_at else "active"
+                account = key.account_number or "-"
+                print(f"{key.key_id}  {state:7}  {key.kind:7}  {account:8}  {','.join(key.scopes)}")
+        elif not api_keys.revoke_key(conn, args.key_id):
+            print(f"no active key {args.key_id}", file=sys.stderr)
+            return 1
     return 0

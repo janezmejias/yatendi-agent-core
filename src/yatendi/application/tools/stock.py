@@ -42,6 +42,7 @@ class PriceBreakView(BaseModel):
 
 
 class ItemStock(BaseModel):
+    ref: str = Field(description="Cite this when you mention the item, e.g. [item:4127].")
     item_number: str
     name: str
     units_per_case: int
@@ -55,6 +56,7 @@ class ItemStock(BaseModel):
 
 def item_stock(product: Product) -> ItemStock:
     return ItemStock(
+        ref=f"item:{product.item_number}",
         item_number=product.item_number,
         name=product.name,
         units_per_case=product.case_pack.units_per_case,

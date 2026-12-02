@@ -20,6 +20,8 @@ from yatendi.application.tools.registry import Tool, ToolFailure, ToolInput
 from yatendi.domain.identity import Principal, Scope
 from yatendi.domain.retrieval import DocKind, Filters, SearchQuery
 
+KNOWLEDGE_TOOL = "search_policies"
+
 
 class SearchCatalogInput(ToolInput):
     query: str = Field(
@@ -152,7 +154,7 @@ def search_tools(
             handler=search_catalog,
         ),
         Tool(
-            name="search_policies",
+            name=KNOWLEDGE_TOOL,
             description=(
                 "Look up the business's own documents: returns and damaged goods, shipping "
                 "and delivery, payment terms, ordering rules and the materials guide. Use it "
