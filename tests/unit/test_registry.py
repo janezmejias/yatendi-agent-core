@@ -14,6 +14,7 @@ from yatendi.application.tools.invoices import invoice_tools
 from yatendi.application.tools.orders import order_tools
 from yatendi.application.tools.place_order import place_order_tools
 from yatendi.application.tools.registry import Tool, ToolFailure, ToolInput, ToolRegistry
+from yatendi.application.tools.search import search_tools
 from yatendi.application.tools.shipping import shipping_tools
 from yatendi.application.tools.stock import stock_tools
 from yatendi.domain.identity import ActorKind, Principal, Scope
@@ -133,13 +134,14 @@ def test_two_tools_cannot_share_a_name() -> None:
 def test_no_real_tool_accepts_an_identity_as_input() -> None:
     """Who is asking comes from the credential. No tool has a field to say otherwise."""
     tools = [
+        *search_tools(None, None, None),  # type: ignore[arg-type]
         *stock_tools(None),  # type: ignore[arg-type]
         *order_tools(None),  # type: ignore[arg-type]
         *invoice_tools(None, FixedClock()),  # type: ignore[arg-type]
         *shipping_tools(None, None),  # type: ignore[arg-type]
         *place_order_tools(None, None),  # type: ignore[arg-type]
     ]
-    assert len(tools) == 6
+    assert len(tools) == 8
     for tool in tools:
         schema = tool.input_schema
         assert schema["additionalProperties"] is False, tool.name

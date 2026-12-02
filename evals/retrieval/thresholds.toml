@@ -1,0 +1,14 @@
+# Floors the full pipeline must stay above. CI fails below them.
+# They sit a little under the measured numbers in the README: tight enough to
+# catch a regression, loose enough not to flap.
+
+[overall]
+recall_at_5 = 0.85
+mrr = 0.80
+
+[recall_at_5_by_class]
+exact = 1.0
+typo = 0.80
+vague = 0.75
+filtered = 0.70
+policy = 0.90

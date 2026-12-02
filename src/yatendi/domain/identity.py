@@ -67,6 +67,10 @@ READ_ONLY_SCOPES: frozenset[Scope] = frozenset(
 )
 
 
+class Forbidden(Exception):
+    """The caller is known and is not allowed to do this."""
+
+
 @dataclass(frozen=True, slots=True)
 class Principal:
     tenant_id: UUID
@@ -84,6 +88,11 @@ class Principal:
 
     def can(self, *required: Scope) -> bool:
         return not self.missing(required)
+
+    def require(self, *required: Scope) -> None:
+        missing = self.missing(required)
+        if missing:
+            raise Forbidden(f"missing scope: {', '.join(sorted(missing))}")
 
 
 # --- API keys -----------------------------------------------------------------

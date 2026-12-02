@@ -22,10 +22,13 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from seed.accounts import SeededAccount
-from seed.load import SeededTenant, load
+from seed.load import SeededTenant, index, load
 from yatendi.adapters.outbound.postgres.database import Database
 from yatendi.adapters.outbound.postgres.migrations import APP_ROLE, migrate
 from yatendi.application.ports.audit_log import AuditEntry
+from yatendi.application.ports.content import Fetched
+from yatendi.bootstrap.container import Services, build_services
+from yatendi.bootstrap.settings import Settings
 from yatendi.domain.identity import CUSTOMER_SCOPES, ActorKind, Principal, Scope
 
 ROOT = Path(__file__).parents[1]
@@ -45,6 +48,30 @@ class MemoryAudit:
 
     async def record(self, principal: Principal, entry: AuditEntry) -> None:
         self.entries.append((principal, entry))
+
+
+class CannedPages:
+    """A page fetcher that never touches the network."""
+
+    def __init__(self) -> None:
+        self.pages: dict[str, str] = {}
+
+    async def fetch(self, url: str) -> Fetched:
+        if url not in self.pages:
+            raise ValueError(f"cannot fetch {url}")
+        return Fetched("text/html", self.pages[url].encode())
+
+
+def settings_for(app_url: str, **overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "database_url": app_url,
+        "session_signing_key": "test-only-signing-key-0123456789abcdef",
+        "embedder": "hashing",
+        "reranker": "lexical-overlap",
+        "chat_model": "scripted",
+        "_env_file": None,
+    }
+    return Settings(**{**values, **overrides})  # type: ignore[arg-type]
 
 
 @dataclass(frozen=True)
@@ -122,3 +149,16 @@ async def db(app_url: str, world: World) -> AsyncIterator[Database]:
     await database.open()
     yield database
     await database.close()
+
+
+@pytest.fixture(scope="session")
+def pages() -> CannedPages:
+    return CannedPages()
+
+
+@pytest_asyncio.fixture(scope="session")
+async def services(db: Database, app_url: str, world: World, pages: CannedPages) -> Services:
+    """The whole application wired to the test database, with deterministic models."""
+    built = build_services(settings_for(app_url), db=db, clock=FixedClock(), fetcher=pages)
+    await index(built, [world.packaging, world.janitorial])
+    return built

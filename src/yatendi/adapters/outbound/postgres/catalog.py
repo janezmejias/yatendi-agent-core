@@ -29,7 +29,8 @@ SELECT p.id, p.item_number, p.name, p.category, p.description, p.attributes,
 FROM products p
 WHERE p.tenant_id = %(tenant)s
   AND p.active
-  AND (p.id = ANY(%(ids)s::uuid[])
+  AND (%(everything)s
+       OR p.id = ANY(%(ids)s::uuid[])
        OR p.item_number = ANY(%(items)s::text[])
        OR EXISTS (SELECT 1 FROM variants v
                   WHERE v.product_id = p.id AND v.sku = ANY(%(skus)s::text[])))
@@ -48,6 +49,15 @@ class PostgresCatalog:
 
     async def by_ids(self, principal: Principal, ids: Sequence[UUID]) -> dict[UUID, Product]:
         return {p.id: p for p in await self._load(principal, ids=ids)}
+
+    async def all(self, principal: Principal) -> list[Product]:
+        return await self._load(principal, everything=True)
+
+    async def categories(self, principal: Principal) -> list[str]:
+        query = "SELECT DISTINCT category FROM products WHERE tenant_id = %s AND active ORDER BY 1"
+        async with self._db.transaction(principal) as conn:
+            rows = await (await conn.execute(query, (principal.tenant_id,))).fetchall()
+        return [row["category"] for row in rows]
 
     async def by_item_number(self, principal: Principal, item_number: str) -> Product | None:
         found = await self._load(principal, items=[item_number])
@@ -77,11 +87,13 @@ class PostgresCatalog:
         ids: Sequence[UUID] = (),
         items: Sequence[str] = (),
         skus: Sequence[str] = (),
+        everything: bool = False,
     ) -> list[Product]:
-        if not (ids or items or skus):
+        if not (ids or items or skus or everything):
             return []
         params = {
             "tenant": principal.tenant_id,
+            "everything": everything,
             "ids": list(ids),
             "items": list(items),
             "skus": list(skus),

@@ -9,7 +9,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -23,6 +24,12 @@ from seed.accounts import (
 )
 from seed.catalog import JANITORIAL, NAMESPACE, PACKAGING, build_catalog
 from yatendi.domain.catalog import Product
+from yatendi.domain.identity import ActorKind, Principal, Scope
+
+if TYPE_CHECKING:
+    from yatendi.bootstrap.container import Services
+
+POLICIES = Path(__file__).parent / "policies"
 
 _PACKAGING_INSTRUCTIONS = (
     "You answer for Example Packaging Supply, a wholesaler of food-service packaging and "
@@ -44,6 +51,32 @@ class SeededTenant:
     instructions: str
     products: list[Product]
     accounts: list[SeededAccount]
+
+    def owner(self) -> Principal:
+        """The business itself: may manage knowledge, has no customer account."""
+        return Principal(
+            tenant_id=self.id,
+            agent_id=self.agent_id,
+            account_id=None,
+            scopes=frozenset({Scope.KNOWLEDGE_WRITE, Scope.KNOWLEDGE_READ, Scope.CATALOG_READ}),
+            kind=ActorKind.WORKER,
+            subject="seed",
+        )
+
+
+async def index(services: Services, tenants: list[SeededTenant]) -> int:
+    """Submit each business's policy files and its catalog, then run the worker dry.
+
+    This goes through the same ingestion service and the same queue as an
+    upload over the API. The seed has no private way in.
+    """
+    for tenant in tenants:
+        for path in sorted((POLICIES / tenant.slug).glob("*.md")):
+            await services.ingestion.add_file(
+                tenant.owner(), path.name, "text/markdown", path.read_bytes()
+            )
+        await services.ingestion.index_catalog(tenant.owner())
+    return await services.worker.run_until_idle()
 
 
 def build(today: date) -> list[SeededTenant]:

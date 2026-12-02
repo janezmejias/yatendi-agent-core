@@ -1,0 +1,257 @@
+# The retrieval eval set.
+#
+# Each query says what a correct answer is by describing it (`want`), not by
+# listing ids: the runner resolves the description against the seeded catalog.
+# The set is built around the cases that are hard for one method or another:
+#
+#   exact     an item number. Embeddings cannot read a number.
+#   typo      an item number with one wrong digit.
+#   vague     a need described in the customer's words, sharing few with the product page.
+#   filtered  a description plus price, stock or category constraints.
+#   policy    a question answered by one section of one policy document.
+#
+# `{item}` is the wanted product's number and `{typo}` is that number with its
+# last digit changed to one no other product has.
+
+# --- exact -------------------------------------------------------------------
+[[query]]
+class = "exact"
+text = "#{item}"
+want = { family = "hot-cup", size_oz = 12, wall = "double", lining = "pe" }
+
+[[query]]
+class = "exact"
+text = "item {item}"
+want = { family = "clamshell", shape = "8x8", material = "bagasse", compartments = 1 }
+
+[[query]]
+class = "exact"
+text = "what's the price on sku {item}-CL"
+want = { family = "cold-cup", size_oz = 16, material = "pet" }
+
+[[query]]
+class = "exact"
+text = "do you still carry #{item}? we use it every week"
+want = { family = "cup-carrier", cups = 4, handle = true }
+
+[[query]]
+class = "exact"
+text = "need two more cases of {item}"
+want = { family = "napkin", use = "dispenser" }
+
+[[query]]
+class = "exact"
+text = "{item}"
+want = { family = "straw", length = "9 in giant", material = "paper", wrapped = true }
+
+[[query]]
+class = "exact"
+text = "is item number {item} in stock"
+want = { family = "pizza-box", size_in = 14 }
+
+[[query]]
+class = "exact"
+text = "#{item} lead time"
+want = { family = "cutlery", piece = "fork", material = "cpla" }
+
+# --- typo --------------------------------------------------------------------
+[[query]]
+class = "typo"
+text = "#{typo}"
+want = { family = "hot-cup", size_oz = 16, wall = "ripple", lining = "pla" }
+
+[[query]]
+class = "typo"
+text = "item {typo}"
+want = { family = "bowl", size_oz = 24, material = "bagasse" }
+
+[[query]]
+class = "typo"
+text = "sku {typo}-BK price break"
+want = { family = "hot-lid", lid_mm = 90, style = "dome", material = "cpla" }
+
+[[query]]
+class = "typo"
+text = "reorder #{typo} please"
+want = { family = "meal-prep", size_oz = 28, compartments = 2 }
+
+[[query]]
+class = "typo"
+text = "how many of item {typo} do you have"
+want = { family = "portion-cup", size_oz = 2, material = "pp" }
+
+[[query]]
+class = "typo"
+text = "#{typo}"
+want = { family = "folding-box", box_number = "#8" }
+
+# --- vague -------------------------------------------------------------------
+[[query]]
+class = "vague"
+text = "something so a customer can walk out with four coffees in one hand"
+want = { family = "cup-carrier", cups = 4 }
+
+[[query]]
+class = "vague"
+text = "people keep burning their fingers on our to-go coffee"
+want = { family = "sleeve" }
+
+[[query]]
+class = "vague"
+text = "coffee keeps splashing out of the lid hole in the delivery car"
+want = { family = "cup-plug" }
+
+[[query]]
+class = "vague"
+text = "earth-friendly box for a single cheeseburger"
+want = { family = "clamshell", shape = "6x6", material = "bagasse" }
+
+[[query]]
+class = "vague"
+text = "customers want to reheat their lunch in the same thing we deliver it in"
+want = { family = "meal-prep" }
+
+[[query]]
+class = "vague"
+text = "plant-based fork that will not melt in hot pasta"
+want = { family = "cutlery", piece = "fork", material = "cpla" }
+
+[[query]]
+class = "vague"
+text = "utensils and a napkin already packed together for delivery bags"
+want = { family = "cutlery-kit" }
+
+[[query]]
+class = "vague"
+text = "straw wide enough for tapioca pearls"
+want = { family = "straw", length = "9 in extra-wide" }
+
+[[query]]
+class = "vague"
+text = "let people see the croissant through the bag"
+want = { family = "bakery-bag", window = true }
+
+[[query]]
+class = "vague"
+text = "tiny cups for handing out salsa tastings"
+want = { family = "portion-cup" }
+
+[[query]]
+class = "vague"
+text = "keep a breakfast burrito warm on the way to the office"
+want_any = [{ family = "foil-wrap" }, { family = "hot-food-bag" }]
+
+[[query]]
+class = "vague"
+text = "room for whipped cream on top of an iced mocha"
+want = { family = "cold-lid", style = "dome" }
+
+# --- filtered ----------------------------------------------------------------
+[[query]]
+class = "filtered"
+text = "cup for hot drinks to go"
+filters = { max_unit_price = 0.06, in_stock_only = true }
+want = { family = "hot-cup" }
+
+[[query]]
+class = "filtered"
+text = "compostable cup for iced drinks"
+filters = { max_unit_price = 0.12, in_stock_only = true }
+want = { family = "cold-cup", material = "pla" }
+
+[[query]]
+class = "filtered"
+text = "hinged takeout box"
+filters = { category = "food-containers", max_unit_price = 0.14 }
+want = { family = "clamshell" }
+
+[[query]]
+class = "filtered"
+text = "lid for a 16 oz iced coffee cup"
+filters = { category = "lids", in_stock_only = true }
+want = { family = "cold-lid", lid_mm = 98 }
+
+[[query]]
+class = "filtered"
+text = "disposable fork"
+filters = { max_unit_price = 0.035, in_stock_only = true }
+want = { family = "cutlery", piece = "fork" }
+
+[[query]]
+class = "filtered"
+text = "bowl that can go in the microwave"
+filters = { category = "bowls", max_unit_price = 0.16 }
+want = { family = "bowl", microwave_safe = true }
+
+[[query]]
+class = "filtered"
+text = "bag with handles for takeout orders"
+filters = { category = "bags", in_stock_only = true }
+want = { handles = true }
+
+[[query]]
+class = "filtered"
+text = "double wall coffee cup"
+filters = { max_unit_price = 0.13, in_stock_only = true }
+want = { family = "hot-cup", wall = "double" }
+
+# --- policy ------------------------------------------------------------------
+[[query]]
+class = "policy"
+text = "how long do I have to report a damaged shipment"
+doc = "returns-and-damages"
+section = "Damaged or short shipments"
+
+[[query]]
+class = "policy"
+text = "is there a fee for sending back cases we never opened"
+doc = "returns-and-damages"
+section = "Returning unopened cases"
+
+[[query]]
+class = "policy"
+text = "what time do I have to order by to get it out the door today"
+doc = "shipping-and-delivery"
+section = "Order cutoff"
+
+[[query]]
+class = "policy"
+text = "we have no dock at the restaurant, is that a problem"
+doc = "shipping-and-delivery"
+section = "Delivery requirements"
+
+[[query]]
+class = "policy"
+text = "how big does an order need to be so we do not pay for shipping"
+doc = "shipping-and-delivery"
+section = "Free freight"
+
+[[query]]
+class = "policy"
+text = "do we save anything if we pay the invoice right away"
+doc = "payment-terms"
+section = "Early payment discount"
+
+[[query]]
+class = "policy"
+text = "what happens to our account if we fall behind on payments"
+doc = "payment-terms"
+section = "Late payment"
+
+[[query]]
+class = "policy"
+text = "can I combine black and white of the same cup to get the bulk price"
+doc = "ordering-rules"
+section = "Mixing variants to reach a price break"
+
+[[query]]
+class = "policy"
+text = "can the clear plant-based cups be used for hot coffee"
+doc = "materials-guide"
+section = "Plastics"
+
+[[query]]
+class = "policy"
+text = "how quickly would you tell us about a recalled product"
+doc = "product-safety"
+section = "Recalls"
