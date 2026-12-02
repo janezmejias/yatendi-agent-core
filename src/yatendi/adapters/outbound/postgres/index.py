@@ -154,9 +154,12 @@ class PostgresSearchIndex:
         async with self._db.transaction(principal) as conn:
             # An approximate index applies WHERE after it has picked its
             # neighbours, so a selective filter (one tenant among many) can
-            # leave fewer rows than asked for. Iterative scan keeps reading the
-            # index until the limit is met. See docs/adr/0003.
-            await conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+            # leave far fewer rows than asked for. For small tenants the
+            # planner avoids the vector index altogether (migration 0004); if
+            # it does use it, iterative scan keeps reading until the limit is
+            # met. `relaxed_order` measured better recall than `strict_order`,
+            # and the lane sorts by distance again anyway. See docs/adr/0003.
+            await conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
             rows = await (await conn.execute(_CANDIDATES, params)).fetchall()
         return [
             Candidate(

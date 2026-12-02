@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down db test lint format typecheck contracts ci eval eval-models bench-filter
+.PHONY: help up down db test test-models lint format typecheck contracts ci eval bench-filter
 
 # Local development talks to the compose database on DB_PORT (default 54329).
 DB_PORT ?= 54329
@@ -42,7 +42,10 @@ ci: lint typecheck contracts test  ## everything CI runs, except the retrieval e
 eval: db  ## retrieval ablation with the real local models; prints the README table
 	uv run python -m yatendi migrate
 	uv run python -m seed
-	uv run python -m evals.retrieval
+	uv run python -m evals.retrieval --check
+
+test-models:  ## contract tests against the real embedding and reranking models
+	uv run pytest -m models
 
 bench-filter: db  ## recall and latency of filtered vector search strategies
 	uv run python -m evals.filtered_ann

@@ -51,7 +51,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "S", "RUF", "ASYNC"]
 # random.Random with a fixed seed is reproducible demo data, not security; the
 # catalog is a table of prose, so its lines are long.
 "seed/**" = ["S311", "E501"]
-"evals/**" = ["S311", "S608"]
+"evals/**" = ["S311", "S608", "E501"]
 
 # --- types --------------------------------------------------------------
 [tool.mypy]
