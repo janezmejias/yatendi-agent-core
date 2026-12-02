@@ -136,7 +136,7 @@ class Agent:
     async def open_conversation(
         self, principal: Principal, conversation_id: UUID | None = None
     ) -> UUID:
-        _require_customer(principal)
+        require_customer(principal)
         return await self._conversations.create(principal, conversation_id)
 
     async def turn(
@@ -148,7 +148,7 @@ class Agent:
         idempotency_key: str,
         on_text: Callable[[str], Awaitable[None]] | None = None,
     ) -> TurnResult:
-        _require_customer(principal)
+        require_customer(principal)
         text = text.strip()
         if not 1 <= len(text) <= MAX_MESSAGE_CHARS:
             raise MessageRejected(
@@ -323,7 +323,8 @@ def _closing_message(reply: ModelReply | None) -> tuple[Message, Stopped]:
     return assistant_text(text or NO_ANSWER_REPLY), "end"
 
 
-def _require_customer(principal: Principal) -> None:
+def require_customer(principal: Principal) -> None:
+    """Raise `Forbidden` unless this caller may hold a conversation with the agent."""
     principal.require(Scope.AGENT_CHAT)
     if principal.account_id is None:
         raise Forbidden("a conversation needs a credential issued for a customer account")

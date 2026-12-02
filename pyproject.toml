@@ -79,6 +79,10 @@ markers = [
     "live: calls the Anthropic API (needs ANTHROPIC_API_KEY)",
 ]
 addopts = "-m 'not models and not live' -q"
+filterwarnings = [
+    # The A2A SDK announces the removal of its own optional tracing, which this service does not use.
+    "ignore:Legacy A2A tracing is deprecated:DeprecationWarning",
+]
 
 # --- architecture rules, checked in CI ------------------------------------
 [tool.importlinter]

@@ -18,9 +18,25 @@ from fastapi import FastAPI
 from tests.conftest import World
 from yatendi.adapters.outbound.postgres import api_keys
 from yatendi.bootstrap.container import Services, http_app
-from yatendi.domain.identity import ActorKind, Scope
+from yatendi.domain.identity import ActorKind, Scope, split_api_key
 
 Headers = dict[str, str]
+
+
+def key_id_of(token: str) -> str:
+    parts = split_api_key(token)
+    assert parts is not None
+    return parts[0]
+
+
+def audited(admin_url: str, token: str) -> list[tuple[str, str, str | None]]:
+    """(tool, outcome, account) of every tool call made with a key, read as the owner."""
+    with psycopg.connect(admin_url) as conn:
+        rows = conn.execute(
+            "SELECT tool, outcome, account_id::text FROM audit_log WHERE subject = %s ORDER BY id",
+            (key_id_of(token),),
+        ).fetchall()
+    return [(row[0], row[1], row[2]) for row in rows]
 
 
 @pytest_asyncio.fixture(scope="session")

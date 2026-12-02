@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down db test test-models test-live lint format typecheck contracts ci eval bench-filter
+.PHONY: help up down db test test-models test-live lint format typecheck contracts ci eval bench-filter a2a-demo
 
 # Local development talks to the compose database on DB_PORT (default 54329).
 DB_PORT ?= 54329
@@ -52,3 +52,8 @@ test-live:  ## one tool round trip against the Anthropic API (needs ANTHROPIC_AP
 
 bench-filter: db  ## recall and latency of filtered vector search strategies
 	uv run python -m evals.filtered_ann
+
+a2a-demo:  ## a purchasing agent asks the business's agent over A2A (needs the stack up)
+	@AGENT_API_KEY=$$(uv run python -m yatendi keys create --tenant example-packaging \
+		--account AC-1001 --scopes customer --kind agent --label "a2a demo") \
+		uv run python examples/purchasing_agent.py

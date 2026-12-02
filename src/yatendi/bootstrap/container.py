@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI
 
+from yatendi.adapters.inbound.a2a.server import A2aDoor
 from yatendi.adapters.inbound.http.app import create_app
 from yatendi.adapters.inbound.http.deps import HttpDeps
 from yatendi.adapters.inbound.http.sessions import SessionTokens
@@ -196,6 +197,12 @@ def http_app(services: Services) -> FastAPI:
             services.registry,
             services.api_keys,
             allowed_origins=services.settings.mcp_allowed_origins,
+        ),
+        a2a=A2aDoor(
+            services.agent,
+            services.registry,
+            services.api_keys,
+            public_url=services.settings.public_base_url,
         ),
     )
 

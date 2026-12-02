@@ -102,6 +102,11 @@ class ToolRegistry:
         self._limiter = limiter
         self._timeout = timeout_seconds
 
+    @property
+    def tools(self) -> list[Tool[Any]]:
+        """Every tool, to describe what the agent can do. What a caller may use is `offered_to`."""
+        return list(self._tools.values())
+
     def offered_to(self, principal: Principal) -> list[Tool[Any]]:
         """The tools this caller may use. The others are not even listed."""
         return [tool for tool in self._tools.values() if principal.can(*tool.scopes)]

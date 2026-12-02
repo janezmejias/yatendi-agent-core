@@ -45,6 +45,8 @@ ALL_TOOLS = [
         "get_order_status",
         "list_orders",
         "list_open_invoices",
+        "check_stock",
+        "quote_shipping",
     )
 ]
 
@@ -175,6 +177,10 @@ def test_the_stand_in_routes_by_keyword() -> None:
     assert routed("show my orders")[0] == "list_orders"
     assert routed("what is your return policy?")[0] == "search_policies"
     assert routed("lids for a 12 oz cup") == ("search_catalog", {"query": "lids for a 12 oz cup"})
+    assert routed("Is item #4127 in stock?") == ("check_stock", {"item": "4127"})
+    quote = ("quote_shipping", {"item": "4127", "units": 2000})
+    assert routed("What does it cost to ship 2,000 units of #4127?") == quote
+    assert routed("shipping for 12 cases of item 4127")[1] == {"item": "4127", "cases": 12}
 
 
 def test_the_stand_in_puts_numbers_in_filters_like_the_real_model_is_asked_to() -> None:

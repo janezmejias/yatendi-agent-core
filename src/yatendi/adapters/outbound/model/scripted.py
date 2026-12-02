@@ -20,12 +20,16 @@ from typing import Any
 
 from yatendi.application.ports.chat_model import ModelReply, SystemPrompt, ToolSpec
 from yatendi.domain.conversation import Message, Text, ToolCall
+from yatendi.domain.retrieval import item_references
 
 Policy = Callable[[Sequence[ToolSpec], Sequence[Message]], ModelReply]
 
 _ORDER_NUMBER = re.compile(r"\bSO-?\d{4,}\b", re.IGNORECASE)
 _PRICE_LIMIT = re.compile(
     r"(?:under|below|less than)\s+\$?(\d*\.?\d+)\s*(cents?|¢)?", re.IGNORECASE
+)
+_SHIPPING = re.compile(
+    r"\bship\w*\b.*?([\d,]+)\s+(units|cases)\s+of\s+(?:item\s+)?#?(\d{4})\b", re.IGNORECASE
 )
 _POLICY_WORDS = ("return", "refund", "damage", "deliver", "payment", "terms", "policy", "cutoff")
 
@@ -78,6 +82,11 @@ def _route(text: str) -> tuple[str, dict[str, Any]]:
     lowered = text.lower()
     if order := _ORDER_NUMBER.search(text):
         return "get_order_status", {"order_number": order.group().upper()}
+    if quote := _SHIPPING.search(text):
+        quantity = int(quote.group(1).replace(",", ""))
+        return "quote_shipping", {"item": quote.group(3), quote.group(2).lower(): quantity}
+    if "stock" in lowered and (items := item_references(text)):
+        return "check_stock", {"item": items[0]}
     if "invoice" in lowered or "owe" in lowered:
         return "list_open_invoices", {}
     if "my orders" in lowered or "order history" in lowered:
@@ -122,6 +131,22 @@ def _describe(tool: str, output: dict[str, Any]) -> str:
         return (
             f"Order {output['order_number']} is {output['status']}{detail}. "
             f"Total ${output['total']}."
+        )
+    if tool == "check_stock":
+        by_sku = ", ".join(
+            f"{variant['sku']} {variant['cases_in_stock']}" for variant in output["variants"]
+        )
+        return (
+            f"{output['name']} [{output['ref']}]. Cases in stock by SKU: {by_sku}. "
+            f"{output['units_per_case']} units per case, minimum order "
+            f"{output['min_order_cases']} cases, lead time {output['lead_time_days']} days."
+        )
+    if tool == "quote_shipping":
+        return (
+            f"Shipping {output['units']} units ({output['cases']} cases) of "
+            f"#{output['item_number']} to {output['destination_postal_code']} costs "
+            f"${output['shipping_cost']}. It ships in {output['ships_in_days']} days and "
+            f"takes {output['transit_days']} more in transit."
         )
     if tool == "list_orders":
         lines = [

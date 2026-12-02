@@ -28,9 +28,12 @@ RUN useradd --create-home --uid 10001 app \
     && chown app:app /models
 USER app
 
+# Tracing here is the service's own. The A2A SDK's deprecated automatic
+# tracing is switched off the way the SDK asks.
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH=/app \
-    MODEL_CACHE_DIR=/models
+    MODEL_CACHE_DIR=/models \
+    OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false
 
 EXPOSE 8080
 CMD ["python", "-m", "yatendi", "serve"]

@@ -36,7 +36,7 @@ from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from yatendi import __version__
-from yatendi.adapters.inbound.auth import bearer_token
+from yatendi.adapters.inbound.auth import api_key_caller, problem, unauthorized
 from yatendi.application.identity import ApiKeyAuthenticator
 from yatendi.application.tools.registry import NOT_AVAILABLE, Tool, ToolRegistry
 from yatendi.domain.identity import Principal
@@ -80,15 +80,13 @@ class McpDoor:
         """Why this request goes no further, or None once its caller is known."""
         if request.method != "POST":
             # With no sessions there is no stream to open and nothing to end.
-            return _problem(405, "method_not_allowed", "This endpoint accepts POST.", Allow="POST")
+            return problem(405, "method_not_allowed", "This endpoint accepts POST.", Allow="POST")
         origin = request.headers.get("origin")
         if origin is not None and origin not in self._allowed_origins:
-            return _problem(403, "forbidden_origin", "This origin may not call the endpoint.")
-        token = bearer_token(request.headers.get("authorization"))
-        principal = await self._api_keys.authenticate(token or "")
+            return problem(403, "forbidden_origin", "This origin may not call the endpoint.")
+        principal = await api_key_caller(request, self._api_keys)
         if principal is None:
-            header = {"WWW-Authenticate": "Bearer"}
-            return _problem(401, "unauthorized", "A valid API key is required.", **header)
+            return unauthorized()
         # The SDK runs handlers in a task of its own. The request is what both
         # sides can see, so the caller's identity travels on it.
         request.state.principal = principal
@@ -140,7 +138,3 @@ def _published(tool: Tool[Any]) -> types.Tool:
 
 def _caller(ctx: ServerRequestContext[Any, Any]) -> Principal:
     return cast(Principal, cast(Request, ctx.request).state.principal)
-
-
-def _problem(status: int, error: str, message: str, **headers: str) -> JSONResponse:
-    return JSONResponse({"error": error, "message": message}, status_code=status, headers=headers)

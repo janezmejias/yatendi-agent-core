@@ -14,6 +14,7 @@ from fastapi import APIRouter, FastAPI, Response, status
 from starlette.routing import Route
 
 from yatendi import __version__
+from yatendi.adapters.inbound.a2a.server import A2A_PATH, A2aDoor
 from yatendi.adapters.inbound.http import chat, knowledge
 from yatendi.adapters.inbound.http.deps import Deps, HttpDeps
 from yatendi.adapters.inbound.http.errors import install_error_handlers
@@ -35,7 +36,7 @@ async def readyz(deps: Deps, response: Response) -> dict[str, str]:
     return {"status": "unavailable"}
 
 
-def create_app(deps: HttpDeps, *, mcp: McpDoor) -> FastAPI:
+def create_app(deps: HttpDeps, *, mcp: McpDoor, a2a: A2aDoor) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         async with mcp.running():
@@ -45,14 +46,20 @@ def create_app(deps: HttpDeps, *, mcp: McpDoor) -> FastAPI:
         title="Yatendi agent core",
         version=__version__,
         summary="Catalog and account assistant for a wholesale business.",
-        description="The MCP server is at `/mcp` (Streamable HTTP, API key as a bearer token).",
+        description=(
+            "Two more doors are served next to this API and take an API key as a bearer "
+            "token: the MCP server at `/mcp` (Streamable HTTP) and the A2A endpoint at "
+            f"`{A2A_PATH}` (JSON-RPC), whose agent card is at `/.well-known/agent-card.json`."
+        ),
         lifespan=lifespan,
     )
     app.state.deps = deps
     app.include_router(ops)
     app.include_router(chat.router)
     app.include_router(knowledge.router)
-    # A plain route, not a mount: the endpoint is `/mcp` itself, with no redirect.
+    # Plain routes, not mounts: the endpoint is `/mcp` itself, with no redirect.
     app.router.routes.append(Route("/mcp", endpoint=mcp))
+    app.router.routes.append(Route(A2A_PATH, endpoint=a2a))
+    app.router.routes.extend(a2a.card_routes)
     install_error_handlers(app)
     return app
